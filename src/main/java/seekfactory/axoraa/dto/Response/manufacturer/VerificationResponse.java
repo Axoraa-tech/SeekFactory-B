@@ -24,4 +24,7 @@ public class VerificationResponse {
     private String registrationDate;
     private String factoryAddress;
     private List<String> certifications;
+    /** File name of the uploaded business licence; null when none was uploaded. */
+    private String businessLicenseName;
+    private String businessLicenseUploadedAt;
 }

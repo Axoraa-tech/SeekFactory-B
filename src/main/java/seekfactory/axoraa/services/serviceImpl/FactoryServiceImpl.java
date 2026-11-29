@@ -745,6 +745,10 @@ public class FactoryServiceImpl implements FactoryService {
         if (request.getCertifications() != null) {
             manufacturer.setCertifications(cleanCertifications(request.getCertifications()));
         }
+        if (request.getCertificates() != null && !request.getCertificates().isEmpty()) {
+            manufacturer.setCertificates(mergeCertificates(manufacturer.getCertificates(),
+                    cleanCertificates(request.getCertificates())));
+        }
         // (Re)submission puts the factory back in the admin review queue
         manufacturer.setVerificationStatus(VerificationStatus.PENDING);
         manufacturer.setSubmittedAt(Instant.now());
@@ -767,6 +771,8 @@ public class FactoryServiceImpl implements FactoryService {
                 .registrationDate(m.getRegistrationDate())
                 .factoryAddress(m.getFactoryAddress())
                 .certifications(new ArrayList<>(m.getCertifications()))
+                .businessLicenseName(m.getBusinessLicenseKey() != null ? m.getBusinessLicenseName() : null)
+                .businessLicenseUploadedAt(m.getBusinessLicenseUploadedAt() != null ? m.getBusinessLicenseUploadedAt().toString() : null)
                 .build();
     }
 
@@ -940,6 +946,24 @@ public class FactoryServiceImpl implements FactoryService {
      * Seller-supplied certificate documents: safe document URLs, ids assigned where missing,
      * and never marked verified (only SeekFactory review may set that).
      */
+    /**
+     * Certificates sent with the verification form, added to the ones on the profile: a new one replaces
+     * an existing certificate with the same title (a fresh copy), others are kept. Newest first.
+     */
+    static List<FactoryCertificate> mergeCertificates(List<FactoryCertificate> existing, List<FactoryCertificate> added) {
+        java.util.Set<String> titles = new java.util.HashSet<>();
+        for (FactoryCertificate cert : added) titles.add(cert.getTitle().trim().toLowerCase(java.util.Locale.ROOT));
+        List<FactoryCertificate> merged = new ArrayList<>(added);
+        if (existing != null) {
+            for (FactoryCertificate cert : existing) {
+                if (cert.getTitle() == null || !titles.contains(cert.getTitle().trim().toLowerCase(java.util.Locale.ROOT))) {
+                    merged.add(cert);
+                }
+            }
+        }
+        return merged;
+    }
+
     static List<FactoryCertificate> cleanCertificates(List<FactoryCertificate> certificates) {
         List<FactoryCertificate> clean = new ArrayList<>();
         for (FactoryCertificate cert : certificates) {

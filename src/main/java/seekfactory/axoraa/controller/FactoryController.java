@@ -30,6 +30,7 @@ import seekfactory.axoraa.dto.Response.product.ProductResponse;
 import seekfactory.axoraa.dto.Response.reel.ReelResponse;
 import seekfactory.axoraa.dto.Response.rfq.RfqResponse;
 import seekfactory.axoraa.services.services.FactoryService;
+import seekfactory.axoraa.services.BusinessLicenseService;
 import seekfactory.axoraa.utils.SecurityUtils;
 
 import java.util.List;
@@ -45,6 +46,8 @@ import java.util.List;
 @Tag(name = "Factory Hub", description = "Manufacturer seller portal operations")
 public class FactoryController {
 
+    private final BusinessLicenseService businessLicenseService;
+    private final seekfactory.axoraa.services.services.MediaStorageService mediaStorageService;
     private final FactoryService factoryService;
     private final ConversationService conversationService;
 
@@ -206,6 +209,23 @@ public class FactoryController {
     @Operation(summary = "Get this factory's verification application and review status")
     public ResponseEntity<ApiResponse<VerificationResponse>> getVerification() {
         return ResponseEntity.ok(ApiResponse.of(factoryService.getVerification(SecurityUtils.getCurrentUserId())));
+    }
+
+    @PostMapping(value = "/verification/license", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Upload the business licence (PDF or image) for verification; stored privately")
+    public ResponseEntity<ApiResponse<VerificationResponse>> uploadBusinessLicense(
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        String userId = SecurityUtils.getCurrentUserId();
+        businessLicenseService.upload(userId, file);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.of(factoryService.getVerification(userId), "Business licence uploaded"));
+    }
+
+    @GetMapping("/verification/license")
+    @Operation(summary = "Open this factory's own uploaded business licence")
+    public ResponseEntity<org.springframework.core.io.Resource> downloadBusinessLicense() {
+        BusinessLicenseService.License license = businessLicenseService.forOwner(SecurityUtils.getCurrentUserId());
+        return PrivateFiles.serve(mediaStorageService, license.namespace(), license.key(), license.file());
     }
 
     @PostMapping("/verification")

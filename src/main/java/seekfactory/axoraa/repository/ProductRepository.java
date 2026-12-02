@@ -3,6 +3,7 @@ package seekfactory.axoraa.repository;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -86,4 +87,13 @@ public interface ProductRepository extends JpaRepository<Product, String> {
     List<Product> findVisibleInCategories(@Param("categoryIds") Collection<String> categoryIds, Pageable pageable);
 
     List<Product> findByManufacturerIdAndIdNot(String manufacturerId, String excludeId);
+
+    /** Every product in a category, whatever its status (live, paused, deleted). */
+    @Query("SELECT count(p) FROM Product p WHERE p.category.id = :categoryId")
+    long countAllInCategory(@Param("categoryId") String categoryId);
+
+    /** Moves every product of one category into another (before the first is deleted). */
+    @Modifying
+    @Query("UPDATE Product p SET p.category = :to WHERE p.category = :from")
+    int moveCategory(@Param("from") seekfactory.axoraa.entity.Category from, @Param("to") seekfactory.axoraa.entity.Category to);
 }

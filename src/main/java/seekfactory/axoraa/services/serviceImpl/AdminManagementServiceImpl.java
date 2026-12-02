@@ -213,7 +213,9 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                         new Object[]{manufacturerId}),
                 m.getProfileVideoUrl(),
                 m.getCertificates() == null ? List.of() : List.copyOf(m.getCertificates()),
-                ManufacturerPlan.of(m.getMembershipPlan()).name().toLowerCase(java.util.Locale.ROOT));
+                ManufacturerPlan.of(m.getMembershipPlan()).name().toLowerCase(java.util.Locale.ROOT),
+                m.getBusinessLicenseKey() != null ? m.getBusinessLicenseName() : null,
+                m.getBusinessLicenseKey() != null ? m.getBusinessLicenseUploadedAt() : null);
     }
 
     /**

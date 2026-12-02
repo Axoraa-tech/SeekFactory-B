@@ -65,6 +65,16 @@ public class Manufacturer extends BaseEntity{
     @Builder.Default
     private Boolean premium = false;
 
+    /** Business licence uploaded with the verification form: a private file key (see V38). */
+    @Column(name = "business_license_key", length = 255)
+    private String businessLicenseKey;
+
+    @Column(name = "business_license_name", length = 255)
+    private String businessLicenseName;
+
+    @Column(name = "business_license_uploaded_at")
+    private java.time.Instant businessLicenseUploadedAt;
+
     /** Membership plan (see ManufacturerPlan), set when an admin approves the factory's plan payment. */
     @Column(name = "membership_plan", nullable = false, length = 32)
     @Builder.Default

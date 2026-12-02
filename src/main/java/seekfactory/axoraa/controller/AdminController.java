@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import seekfactory.axoraa.services.BusinessLicenseService;
 import seekfactory.axoraa.dto.Response.admin.AdminManagementDtos.AdminProductRow;
 import seekfactory.axoraa.dto.Response.admin.AdminManagementDtos.AdminSeekRow;
 import seekfactory.axoraa.dto.Response.admin.AdminManagementDtos.BuyerPlanPriceRequest;
@@ -48,6 +49,8 @@ import java.util.List;
 public class AdminController {
 
     private final AdminManagementService adminManagementService;
+    private final BusinessLicenseService businessLicenseService;
+    private final seekfactory.axoraa.services.services.MediaStorageService mediaStorageService;
     private final PricingService pricingService;
 
     /* ─── Users ─── */
@@ -86,6 +89,14 @@ public class AdminController {
     @Operation(summary = "Full manufacturer application for the review screen")
     public ResponseEntity<ApiResponse<ManufacturerDetail>> getManufacturer(@PathVariable String id) {
         return ResponseEntity.ok(ApiResponse.of(adminManagementService.getManufacturer(id)));
+    }
+
+    @GetMapping("/manufacturers/{id}/license")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @Operation(summary = "Open the business licence a manufacturer uploaded for verification")
+    public ResponseEntity<org.springframework.core.io.Resource> manufacturerLicense(@PathVariable String id) {
+        BusinessLicenseService.License license = businessLicenseService.forAdmin(id);
+        return PrivateFiles.serve(mediaStorageService, license.namespace(), license.key(), license.file());
     }
 
     @PutMapping("/manufacturers/{id}/review")

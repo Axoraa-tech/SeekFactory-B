@@ -1,5 +1,6 @@
 package seekfactory.axoraa.dto.Request.manufacturer;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -34,4 +35,12 @@ public class VerificationSubmitRequest {
 
     @Size(max = 20, message = "At most 20 certifications")
     private List<@NotBlank @Size(max = 120) String> certifications;
+
+    /**
+     * Copies of the ticked certifications (number, dates, uploaded document). Added to the factory's
+     * certificates, replacing one with the same title; shown on the profile and in the admin review.
+     */
+    @Valid
+    @Size(max = 20, message = "At most 20 certificates")
+    private List<seekfactory.axoraa.dto.common.FactoryCertificate> certificates;
 }

@@ -97,6 +97,99 @@ public class CategoryServiceImpl implements CategoryService {
         return mapResponses(orderedIds.stream().map(byId::get).toList(), all);
     }
 
+    private static final java.util.regex.Pattern ICON = java.util.regex.Pattern.compile("^[a-z0-9-]{1,64}$");
+
+    @Override
+    @Transactional
+    public CategoryResponse create(String rawName, String parentId, String rawIcon) {
+        String name = rawName == null ? "" : rawName.trim().replaceAll("\\s+", " ");
+        if (name.length() < 2 || name.length() > 120) {
+            throw new BadRequestException("Category name must be 2 to 120 characters");
+        }
+        Category parent = null;
+        if (parentId != null && !parentId.isBlank()) {
+            parent = categoryRepository.findById(parentId)
+                    .orElseThrow(() -> new BadRequestException("Unknown parent category"));
+            if (parent.getParent() != null) {
+                throw new BadRequestException("Subcategories can only be added under a main category");
+            }
+        }
+        List<Category> all = categoryRepository.findAll();
+        String siblingsOf = parent == null ? null : parent.getId();
+        List<Category> siblings = all.stream().filter(c -> Objects.equals(parentIdOf(c), siblingsOf)).toList();
+        if (siblings.stream().anyMatch(c -> c.getName().trim().equalsIgnoreCase(name))) {
+            throw new BadRequestException("\"" + name + "\" already exists here");
+        }
+        String icon = rawIcon != null && ICON.matcher(rawIcon.trim()).matches() ? rawIcon.trim()
+                : parent != null ? parent.getIcon() : "other";
+        Integer last = siblings.stream().map(Category::getDisplayOrder).filter(Objects::nonNull).max(Integer::compare).orElse(null);
+
+        Category category = Category.builder()
+                .name(name)
+                .slug(uniqueSlug(slugify(name, parent != null ? "sub" : "cat"), all))
+                .icon(icon)
+                .parent(parent)
+                .displayOrder(last == null ? null : last + 1)
+                .build();
+        Category saved = categoryRepository.save(category);
+        log.info("Category created: {} ({}) under {}", saved.getName(), saved.getSlug(), parent == null ? "root" : parent.getName());
+        List<Category> withNew = new java.util.ArrayList<>(all);
+        withNew.add(saved);
+        return mapResponses(List.of(saved), withNew).get(0);
+    }
+
+    @Override
+    @Transactional
+    public int delete(String categoryId, String moveProductsTo) {
+        Category category = categoryRepository.findById(categoryId)
+                .orElseThrow(() -> new ResourceNotFoundException("Category", "id", categoryId));
+        long children = categoryRepository.findByParentIdOrderByNameAsc(categoryId).size();
+        if (children > 0) {
+            throw new BadRequestException("Delete or move its " + children + " subcategor" + (children == 1 ? "y" : "ies") + " first");
+        }
+        long products = productRepository.countAllInCategory(categoryId);
+        int moved = 0;
+        if (products > 0) {
+            if (moveProductsTo == null || moveProductsTo.isBlank()) {
+                throw new BadRequestException(products + " product" + (products == 1 ? " is" : "s are")
+                        + " in this category. Choose a category to move " + (products == 1 ? "it" : "them") + " to.");
+            }
+            if (moveProductsTo.equals(categoryId)) throw new BadRequestException("Choose a different category to move the products to");
+            Category target = categoryRepository.findById(moveProductsTo)
+                    .orElseThrow(() -> new BadRequestException("Unknown category to move the products to"));
+            moved = productRepository.moveCategory(category, target);
+        }
+        // manufacturer_categories rows go with it (ON DELETE CASCADE); RFQs keep their text (SET NULL)
+        if (categoryRepository.deleteRow(categoryId) != 1) {
+            throw new IllegalStateException("Category " + categoryId + " was not deleted");
+        }
+        log.info("Category deleted: {} ({}), {} products moved", category.getName(), category.getSlug(), moved);
+        return moved;
+    }
+
+    /** "Laser Cutters" -> "sub-laser-cutters"; names without Latin letters get a short random part. */
+    static String slugify(String name, String prefix) {
+        String ascii = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "")
+                .toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("&", " and ")
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("(^-|-$)", "");
+        if (ascii.isEmpty()) ascii = java.util.UUID.randomUUID().toString().substring(0, 8);
+        if (ascii.length() > 100) ascii = ascii.substring(0, 100).replaceAll("-$", "");
+        return prefix + "-" + ascii;
+    }
+
+    static String uniqueSlug(String base, List<Category> all) {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        for (Category c : all) taken.add(c.getSlug());
+        if (!taken.contains(base)) return base;
+        for (int i = 2; ; i++) {
+            String candidate = base + "-" + i;
+            if (!taken.contains(candidate)) return candidate;
+        }
+    }
+
     private static String parentIdOf(Category c) {
         return c.getParent() == null ? null : c.getParent().getId();
     }

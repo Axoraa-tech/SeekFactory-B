@@ -61,7 +61,9 @@ public final class AdminManagementDtos {
             // certificate documents the factory uploaded (title, issuer, number, dates, document)
             List<seekfactory.axoraa.dto.common.FactoryCertificate> certificateDocuments,
             // membership plan code (basic, premium, vip, strategic)
-            String membershipPlan) {}
+            String membershipPlan,
+            // business licence uploaded for verification (file name; null when none), opened via .../license
+            String businessLicenseName, Instant businessLicenseUploadedAt) {}
 
     public record RfqRow(
             String id, String referenceNumber, String productName, String quantity, String unit,

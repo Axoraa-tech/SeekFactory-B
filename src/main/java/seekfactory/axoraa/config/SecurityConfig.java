@@ -75,7 +75,7 @@ public class SecurityConfig {
                         // View tracking counts guests too (deduped server-side)
                         .requestMatchers(HttpMethod.POST, "/api/v1/feed/*/view", "/api/v1/products/*/view").permitAll()
                         // Buyer discovery: search, buyer plan prices and share counts work for guests too
-                        .requestMatchers(HttpMethod.GET, "/api/v1/search", "/api/v1/pricing/buyer-plans").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/search", "/api/v1/pricing/buyer-plans", "/api/v1/pricing/manufacturer-plans").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/feed/*/share").permitAll()
 
                         // Swagger / OpenAPI / Actuator

@@ -55,6 +55,9 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final ManufacturerRepository manufacturerRepository;
+    /** Admin-set plan prices; absent in unit tests that build this service by hand (enum prices then). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ManufacturerPlanPrices manufacturerPlanPrices;
 
     /* ─────────────────────────── Payer side ─────────────────────────── */
 
@@ -127,6 +130,8 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
             throw new BadRequestException("You are already on a higher plan (" + current.displayName() + ")");
         }
         boolean india = parseRegion(region);
+        java.math.BigDecimal priceUsd = manufacturerPlanPrices != null
+                ? manufacturerPlanPrices.priceUsd(target) : target.priceUsd();
 
         byte[] bytes = readProof(proof);
         String contentType = sniffContentType(bytes);
@@ -140,7 +145,7 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
                     VALUES (?, ?, 'MANUFACTURER', ?, ?, ?, ?, 'USD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     id, user.getId(), manufacturer.getId(), target.name(), target.displayName(), india ? "india" : "china",
-                    target.priceUsd(), blankToNull(reference, 120), user.getName(), user.getEmail(), user.getPhone(),
+                    priceUsd, blankToNull(reference, 120), user.getName(), user.getEmail(), user.getPhone(),
                     manufacturer.getName(), manufacturer.getCountry(), user.getAddress(),
                     bytes, contentType, safeFilename(proof.getOriginalFilename()), bytes.length);
         } catch (DuplicateKeyException e) {
@@ -149,7 +154,7 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
         log.info("Payment {} submitted by manufacturer {} for plan {}", id, manufacturer.getId(), target);
         if (adminAlerts != null) {
             adminAlerts.newPayment(user.getName() + " (" + manufacturer.getName() + ")", target.displayName(),
-                    "USD " + target.priceUsd());
+                    "USD " + priceUsd);
         }
         return jdbcTemplate.queryForObject(MY_SELECT + " WHERE id = ?", MY_MAPPER, id);
     }

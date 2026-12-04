@@ -52,6 +52,7 @@ public class AdminController {
     private final BusinessLicenseService businessLicenseService;
     private final seekfactory.axoraa.services.services.MediaStorageService mediaStorageService;
     private final PricingService pricingService;
+    private final seekfactory.axoraa.services.serviceImpl.ManufacturerPlanPrices manufacturerPlanPrices;
 
     /* ─── Users ─── */
 
@@ -191,6 +192,25 @@ public class AdminController {
         pricingService.updateBuyerPlanPrices(code, request.priceInr(), request.priceCny());
         return ResponseEntity.ok(ApiResponse.ok("Buyer plan price updated successfully"));
     }
+
+    /* ─── Factory membership plans ─── */
+
+    @GetMapping("/pricing/manufacturer-plans")
+    @Operation(summary = "List factory membership plans with their annual USD price")
+    public ResponseEntity<ApiResponse<List<seekfactory.axoraa.dto.Response.pricing.ManufacturerPlanResponse>>> listManufacturerPlans() {
+        return ResponseEntity.ok(ApiResponse.of(manufacturerPlanPrices.list()));
+    }
+
+    @PutMapping("/pricing/manufacturer-plans/{code}")
+    @Operation(summary = "Set the annual USD price of a factory membership plan")
+    public ResponseEntity<ApiResponse<Void>> updateManufacturerPlanPrice(
+            @PathVariable String code, @Valid @RequestBody ManufacturerPlanPriceRequest request) {
+        manufacturerPlanPrices.setPriceUsd(code, request.priceUsd());
+        return ResponseEntity.ok(ApiResponse.ok("Factory plan price updated successfully"));
+    }
+
+    public record ManufacturerPlanPriceRequest(
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("0.00") java.math.BigDecimal priceUsd) {}
 
     /* ─── Pricing plans ─── */
 

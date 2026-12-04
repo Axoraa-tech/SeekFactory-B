@@ -20,6 +20,13 @@ import java.util.List;
 public class PricingController {
 
     private final PricingService pricingService;
+    private final seekfactory.axoraa.services.serviceImpl.ManufacturerPlanPrices manufacturerPlanPrices;
+
+    @GetMapping("/manufacturer-plans")
+    @Operation(summary = "Public: factory membership plans with their annual USD price")
+    public ResponseEntity<ApiResponse<List<seekfactory.axoraa.dto.Response.pricing.ManufacturerPlanResponse>>> getManufacturerPlans() {
+        return ResponseEntity.ok(ApiResponse.of(manufacturerPlanPrices.list()));
+    }
 
     @GetMapping("/plans")
     @Operation(summary = "Get all available subscription plans for manufacturers")

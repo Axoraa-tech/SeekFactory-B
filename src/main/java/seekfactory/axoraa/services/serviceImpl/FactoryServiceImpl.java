@@ -608,6 +608,7 @@ public class FactoryServiceImpl implements FactoryService {
     @Override
     public ReelResponse addSeek(String userId, ReelCreateRequest request) {
         Manufacturer manufacturer = getOrCreateManufacturer(userId);
+        requireApprovedForSeeks(manufacturer);
         requireMediaUrl(request.getPosterUrl(), "posterUrl");
         if (request.getVideoUrl() != null && !request.getVideoUrl().isBlank()) {
             requireMediaUrl(request.getVideoUrl(), "videoUrl");
@@ -689,9 +690,32 @@ public class FactoryServiceImpl implements FactoryService {
 
     @Override
     public ReelResponse setSeekListed(String userId, String reelId, boolean listed) {
-        Reel reel = ownedReel(getOrCreateManufacturer(userId), reelId);
+        Manufacturer manufacturer = getOrCreateManufacturer(userId);
+        // Pausing is always allowed; putting a seek back in the feed needs an approved account
+        if (listed) requireApprovedForSeeks(manufacturer);
+        Reel reel = ownedReel(manufacturer, reelId);
         reel.setListed(listed);
         return withRealEngagement(reelRepository.save(reel));
+    }
+
+    /**
+     * Video seeks are posted only by approved factories. Until an admin approves the account (or
+     * after a rejection, until it is approved again) the factory gets a clear reason instead of a
+     * seek that silently never reaches the feed. Legacy rows with the verified badge count as approved.
+     */
+    static void requireApprovedForSeeks(Manufacturer manufacturer) {
+        if (manufacturer.getVerificationStatus() == VerificationStatus.APPROVED
+                || Boolean.TRUE.equals(manufacturer.getVerified())) {
+            return;
+        }
+        if (manufacturer.getVerificationStatus() == VerificationStatus.REJECTED) {
+            String reason = manufacturer.getRejectionReason();
+            throw new ForbiddenException("Your factory account was not approved"
+                    + (reason != null && !reason.isBlank() ? " (" + reason.trim() + ")" : "")
+                    + ". You can upload videos again once SeekFactory approves your account.");
+        }
+        throw new ForbiddenException("Your factory account is awaiting approval by SeekFactory. "
+                + "You can upload videos once your account is approved.");
     }
 
     private Reel ownedReel(Manufacturer manufacturer, String reelId) {

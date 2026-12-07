@@ -10,7 +10,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import seekfactory.axoraa.dto.Response.common.ApiResponse;
 import seekfactory.axoraa.dto.Response.settings.ExchangeRatesResponse;
+import seekfactory.axoraa.dto.Response.settings.FactoryPlanContent;
 import seekfactory.axoraa.dto.Response.settings.FeedShowcaseSettings;
+import seekfactory.axoraa.services.serviceImpl.FactoryPlanContentService;
 import seekfactory.axoraa.services.services.PlatformSettingsService;
 import seekfactory.axoraa.utils.SecurityUtils;
 
@@ -23,6 +25,7 @@ public class SettingsController {
 
     private final PlatformSettingsService platformSettingsService;
     private final seekfactory.axoraa.services.AdminAlertService adminAlertService;
+    private final FactoryPlanContentService factoryPlanContentService;
 
     @GetMapping("/api/v1/settings/feed-showcase")
     @Operation(summary = "Public: how the website home feed showcases seeks")
@@ -82,5 +85,41 @@ public class SettingsController {
     public ResponseEntity<ApiResponse<java.util.Map<String, Integer>>> testAlerts() {
         int sent = adminAlertService.sendTest();
         return ResponseEntity.ok(ApiResponse.of(java.util.Map.of("sent", sent), "Test email sent"));
+    }
+
+    // ---- Factory membership plan text (cards, comparison table, remarks) ----
+
+    @GetMapping("/api/v1/settings/factory-plan-content")
+    @Operation(summary = "Public: factory membership plan text; empty when the website's built-in text applies")
+    public ResponseEntity<ApiResponse<FactoryPlanContent>> getFactoryPlanContent() {
+        // Do not show the public which admin saved it
+        FactoryPlanContent publicView = factoryPlanContentService.get()
+                .map(c -> c.withAudit(c.updatedAt(), null)).orElse(null);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(30, TimeUnit.SECONDS).cachePublic())
+                .body(ApiResponse.of(publicView));
+    }
+
+    @GetMapping("/api/v1/admin/settings/factory-plan-content")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @Operation(summary = "Admin: saved factory plan text with audit info; empty when none is saved")
+    public ResponseEntity<ApiResponse<FactoryPlanContent>> getFactoryPlanContentForAdmin() {
+        return ResponseEntity.ok(ApiResponse.of(factoryPlanContentService.get().orElse(null)));
+    }
+
+    @PutMapping("/api/v1/admin/settings/factory-plan-content")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @Operation(summary = "Admin: replace the factory plan text factories see")
+    public ResponseEntity<ApiResponse<FactoryPlanContent>> updateFactoryPlanContent(@Valid @RequestBody FactoryPlanContent request) {
+        return ResponseEntity.ok(ApiResponse.of(
+                factoryPlanContentService.save(request, SecurityUtils.getCurrentUserId()), "Plan text saved"));
+    }
+
+    @DeleteMapping("/api/v1/admin/settings/factory-plan-content")
+    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
+    @Operation(summary = "Admin: go back to the website's built-in plan text")
+    public ResponseEntity<ApiResponse<Void>> resetFactoryPlanContent() {
+        factoryPlanContentService.reset(SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(null, "Plan text reset"));
     }
 }

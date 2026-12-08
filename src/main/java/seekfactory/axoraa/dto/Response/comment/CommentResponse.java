@@ -14,7 +14,10 @@ import java.util.List;
 public class CommentResponse {
 
     private String id;
+    /** The seek commented on; null for a product comment. */
     private String reelId;
+    /** The product commented on; null for a seek comment. */
+    private String productId;
     private String authorName;
     private String authorAvatarUrl;
     private String authorCompany;

@@ -10,11 +10,13 @@ import seekfactory.axoraa.dto.Response.comment.CommentReplyResponse;
 import seekfactory.axoraa.dto.Response.comment.CommentResponse;
 import seekfactory.axoraa.entity.Comments.Comment;
 import seekfactory.axoraa.entity.Comments.CommentLike;
+import seekfactory.axoraa.entity.Product;
 import seekfactory.axoraa.entity.Reels.Reel;
 import seekfactory.axoraa.entity.User;
 import seekfactory.axoraa.exceptions.ResourceNotFoundException;
 import seekfactory.axoraa.repository.Comments.CommentLikeRepository;
 import seekfactory.axoraa.repository.Comments.CommentRepository;
+import seekfactory.axoraa.repository.ProductRepository;
 import seekfactory.axoraa.repository.Reels.ReelRepository;
 import seekfactory.axoraa.repository.UserRepository;
 import seekfactory.axoraa.services.services.CommentService;
@@ -27,7 +29,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Manages reel comments and threaded replies.
+ * Manages comments and threaded replies on seeks (reels) and on products.
  *
  * Comment author metadata is denormalized at write time (authorName, authorAvatarUrl,
  * authorCompany, authorCountry) to avoid expensive joins during feed rendering.
@@ -43,6 +45,7 @@ public class CommentServiceImpl implements CommentService {
     private final ReelRepository reelRepository;
     private final UserRepository userRepository;
     private final CommentLikeRepository commentLikeRepository;
+    private final ProductRepository productRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -57,13 +60,30 @@ public class CommentServiceImpl implements CommentService {
                 .collect(Collectors.toList());
 
         if (viewerId != null) {
-            Set<String> liked = new HashSet<>(commentLikeRepository.findLikedCommentIdsOnReel(viewerId, reelId));
-            for (CommentResponse c : responses) {
-                c.setLikedByMe(liked.contains(c.getId()));
-                c.getReplies().forEach(r -> r.setLikedByMe(liked.contains(r.getId())));
-            }
+            markLiked(responses, commentLikeRepository.findLikedCommentIdsOnReel(viewerId, reelId));
         }
         return responses;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CommentResponse> listByProductId(String productId, String viewerId) {
+        List<CommentResponse> responses = commentRepository
+                .findByProductIdAndParentIsNullOrderByCreatedAtDesc(productId).stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+        if (viewerId != null) {
+            markLiked(responses, commentLikeRepository.findLikedCommentIdsOnProduct(viewerId, productId));
+        }
+        return responses;
+    }
+
+    private static void markLiked(List<CommentResponse> responses, List<String> likedIds) {
+        Set<String> liked = new HashSet<>(likedIds);
+        for (CommentResponse c : responses) {
+            c.setLikedByMe(liked.contains(c.getId()));
+            c.getReplies().forEach(r -> r.setLikedByMe(liked.contains(r.getId())));
+        }
     }
 
     @Override
@@ -117,6 +137,29 @@ public class CommentServiceImpl implements CommentService {
     }
 
     @Override
+    public CommentResponse addProductComment(String productId, String userId, CommentCreateRequest request) {
+        // Like product likes: only products buyers can see take new comments
+        Product product = productRepository.findById(productId)
+                .filter(p -> p.isPubliclyVisible() && Boolean.TRUE.equals(p.getManufacturer().getVerified()))
+                .orElseThrow(() -> new ResourceNotFoundException("Product", "id", productId));
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+
+        Comment saved = commentRepository.save(Comment.builder()
+                .product(product)
+                .user(user)
+                .authorName(user.getName())
+                .authorAvatarUrl(user.getAvatarUrl())
+                .authorCompany(user.getCompanyName())
+                .authorCountry(user.getCountry())
+                .isVerified(false)
+                .content(request.getContent())
+                .build());
+        log.info("Comment added to product {} by user {}", productId, userId);
+        return mapToResponse(saved);
+    }
+
+    @Override
     public CommentReplyResponse addReply(String commentId, String userId, ReplyCreateRequest request) {
         Comment parentComment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment", "id", commentId));
@@ -130,6 +173,7 @@ public class CommentServiceImpl implements CommentService {
 
         Comment reply = Comment.builder()
                 .reel(parentComment.getReel())
+                .product(parentComment.getProduct())
                 .parent(parentComment)
                 .user(user)
                 .authorName(user.getName())
@@ -151,7 +195,8 @@ public class CommentServiceImpl implements CommentService {
     private CommentResponse mapToResponse(Comment comment) {
         return CommentResponse.builder()
                 .id(comment.getId())
-                .reelId(comment.getReel().getId())
+                .reelId(comment.getReel() != null ? comment.getReel().getId() : null)
+                .productId(comment.getProduct() != null ? comment.getProduct().getId() : null)
                 .authorName(comment.getAuthorName())
                 .authorAvatarUrl(comment.getAuthorAvatarUrl())
                 .authorCompany(comment.getAuthorCompany())

@@ -19,6 +19,12 @@ public interface CommentRepository extends JpaRepository<Comment, String> {
 
     List<seekfactory.axoraa.entity.Comments.Comment> findByReelIdAndParentIsNullOrderByCreatedAtDesc(String reelId);
 
+    List<Comment> findByProductIdAndParentIsNullOrderByCreatedAtDesc(String productId);
+
+    /** (productId, count) rows for the given products, replies included; products with none are absent. */
+    @Query("SELECT c.product.id, COUNT(c) FROM Comment c WHERE c.product.id IN :productIds GROUP BY c.product.id")
+    List<Object[]> countByProductIds(@Param("productIds") Collection<String> productIds);
+
     /** (reelId, count) rows for the given reels; reels with none are absent. */
     @Query("SELECT c.reel.id, COUNT(c) FROM Comment c WHERE c.reel.id IN :reelIds GROUP BY c.reel.id")
     List<Object[]> countByReelIds(@Param("reelIds") Collection<String> reelIds);

@@ -17,4 +17,8 @@ public interface CommentLikeRepository extends JpaRepository<CommentLike, String
     @Query("SELECT l.comment.id FROM CommentLike l WHERE l.user.id = :userId AND l.comment.reel.id = :reelId")
     List<String> findLikedCommentIdsOnReel(@Param("userId") String userId,
                                                      @Param("reelId") String reelId);
+
+    @Query("SELECT l.comment.id FROM CommentLike l WHERE l.user.id = :userId AND l.comment.product.id = :productId")
+    List<String> findLikedCommentIdsOnProduct(@Param("userId") String userId,
+                                              @Param("productId") String productId);
 }

@@ -4,6 +4,7 @@ package seekfactory.axoraa.entity.Comments;
 import jakarta.persistence.*;
 import lombok.*;
 import seekfactory.axoraa.entity.BaseEntity;
+import seekfactory.axoraa.entity.Product;
 import seekfactory.axoraa.entity.Reels.Reel;
 import seekfactory.axoraa.entity.User;
 
@@ -11,7 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A comment on a reel. Supports threading via self-referencing parent_id.
+ * A comment on a reel or on a product (exactly one of the two). Supports threading via
+ * self-referencing parent_id; a reply belongs to the same reel or product as its comment.
  *
  * Top-level comments have parent = null.
  * Replies have parent pointing to the top-level comment.
@@ -31,9 +33,15 @@ import java.util.List;
 public class Comment extends BaseEntity {
 
 
+    /** The seek commented on; null for a product comment. */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "reel_id", nullable = false)
+    @JoinColumn(name = "reel_id")
     private Reel reel;
+
+    /** The product commented on; null for a seek comment. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id")
+    private Product product;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")

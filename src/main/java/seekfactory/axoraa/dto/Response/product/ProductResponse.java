@@ -51,4 +51,6 @@ public class ProductResponse {
     private Boolean likedByMe;
     /** Recorded product views (deduplicated per viewer), populated by buyer catalog mapping. */
     private Long viewsCount;
+    /** Comments and replies on the product, populated by buyer catalog mapping. */
+    private Long commentsCount;
 }

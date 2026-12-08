@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reel comments and replies.
+ * Comments and replies on reels (seeks) and on products.
  *
  * Reading comments is PUBLIC (anyone can view).
  * Writing comments/replies requires AUTHENTICATION.
@@ -27,11 +27,13 @@ import java.util.Map;
  * URL pattern follows REST conventions:
  * - GET  /api/v1/reels/{reelId}/comments      → list comments (public)
  * - POST /api/v1/reels/{reelId}/comments      → add comment (auth)
+ * - GET  /api/v1/products/{productId}/comments → list a product's comments (public)
+ * - POST /api/v1/products/{productId}/comments → comment on a product (auth)
  * - POST /api/v1/comments/{commentId}/replies  → add reply (auth)
  */
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "Comments", description = "Reel comments and threaded replies")
+@Tag(name = "Comments", description = "Reel and product comments and threaded replies")
 public class CommentController {
 
     private final CommentService commentService;
@@ -57,6 +59,24 @@ public class CommentController {
             @Valid @RequestBody CommentCreateRequest request) {
         String userId = SecurityUtils.getCurrentUserId();
         CommentResponse comment = commentService.addComment(reelId, userId, request);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.of(comment, "Comment added"));
+    }
+
+    @GetMapping("/api/v1/products/{productId}/comments")
+    @Operation(summary = "List comments for a product (public)")
+    public ResponseEntity<ApiResponse<List<CommentResponse>>> listByProduct(@PathVariable String productId) {
+        String viewerId = SecurityUtils.findCurrentUserId().orElse(null);
+        return ResponseEntity.ok(ApiResponse.of(commentService.listByProductId(productId, viewerId)));
+    }
+
+    @PostMapping("/api/v1/products/{productId}/comments")
+    @Operation(summary = "Add a comment to a product (requires authentication)")
+    public ResponseEntity<ApiResponse<CommentResponse>> addProductComment(
+            @PathVariable String productId,
+            @Valid @RequestBody CommentCreateRequest request) {
+        CommentResponse comment = commentService.addProductComment(productId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.of(comment, "Comment added"));

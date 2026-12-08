@@ -15,6 +15,7 @@ import seekfactory.axoraa.repository.ManufacturerFollowRepository;
 import seekfactory.axoraa.repository.ProductSaveRepository;
 import seekfactory.axoraa.repository.ProductLikeRepository;
 import seekfactory.axoraa.repository.ViewEventRepository;
+import seekfactory.axoraa.repository.Comments.CommentRepository;
 import seekfactory.axoraa.enums.ViewEntityType;
 import seekfactory.axoraa.repository.Reels.ReelLikeRepository;
 import seekfactory.axoraa.repository.Reels.ReelSaveRepository;
@@ -41,6 +42,7 @@ public class CatalogMapper {
     private final ProductLikeRepository productLikeRepository;
     private final ManufacturerFollowRepository manufacturerFollowRepository;
     private final ViewEventRepository viewEventRepository;
+    private final CommentRepository commentRepository;
 
     public ManufacturerResponse toManufacturer(Manufacturer manufacturer) {
         ManufacturerResponse response = modelMapper.map(manufacturer, ManufacturerResponse.class);
@@ -90,7 +92,7 @@ public class CatalogMapper {
         return responses;
     }
 
-    /** Grouped like and view count queries plus one viewer query for the whole page, never per card. */
+    /** Grouped like, view and comment count queries plus one viewer query for the whole page, never per card. */
     private void enrichProductLikes(List<ProductResponse> responses, String viewerId) {
         if (responses.isEmpty()) return;
         List<String> ids = responses.stream().map(ProductResponse::getId).distinct().toList();
@@ -103,6 +105,11 @@ public class CatalogMapper {
             views.put((String) row[0], ((Number) row[1]).longValue());
         }
         responses.forEach(response -> response.setViewsCount(views.getOrDefault(response.getId(), 0L)));
+        Map<String, Long> comments = new HashMap<>();
+        for (Object[] row : commentRepository.countByProductIds(ids)) {
+            comments.put((String) row[0], ((Number) row[1]).longValue());
+        }
+        responses.forEach(response -> response.setCommentsCount(comments.getOrDefault(response.getId(), 0L)));
         Set<String> liked = viewerId == null ? Set.of() : new HashSet<>(productLikeRepository.findLikedProductIds(viewerId, ids));
         responses.forEach(response -> {
             response.setLikesCount(counts.getOrDefault(response.getId(), 0L));

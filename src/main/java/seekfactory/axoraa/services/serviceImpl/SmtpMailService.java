@@ -19,7 +19,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Sends through SMTP when configured via environment variables
- * (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD, APP_MAIL_FROM).
+ * (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD, APP_MAIL_FROM,
+ * APP_MAIL_REPLY_TO). Every email (account links, admin alerts) comes from SeekFactory Support,
+ * and replies go to the support mailbox. With Gmail, SPRING_MAIL_USERNAME must be the same
+ * address as APP_MAIL_FROM, or Gmail shows the signed-in account as the sender instead.
  *
  * Delivery runs on a small background pool so sign-up and password reset return immediately
  * even when the mail server is slow; failures are logged, never shown to the caller.
@@ -34,6 +37,7 @@ public class SmtpMailService implements MailService {
 
     private final ObjectProvider<JavaMailSender> mailSender;
     private final String from;
+    private final String replyTo;
     private final boolean devProfile;
     private final ExecutorService executor = Executors.newFixedThreadPool(2, new ThreadFactory() {
         private final AtomicInteger count = new AtomicInteger();
@@ -48,9 +52,11 @@ public class SmtpMailService implements MailService {
 
     public SmtpMailService(ObjectProvider<JavaMailSender> mailSender,
                            Environment environment,
-                           @Value("${app.mail.from:SeekFactory <no-reply@seekfactory.com>}") String from) {
+                           @Value("${app.mail.from:SeekFactory Support <seekfactorycn@gmail.com>}") String from,
+                           @Value("${app.mail.reply-to:seekfactorycn@gmail.com}") String replyTo) {
         this.mailSender = mailSender;
         this.from = from;
+        this.replyTo = replyTo == null ? "" : replyTo.trim();
         this.devProfile = environment.acceptsProfiles(Profiles.of("dev"));
     }
 
@@ -67,6 +73,7 @@ public class SmtpMailService implements MailService {
         }
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(from);
+        if (!replyTo.isEmpty()) message.setReplyTo(replyTo);
         message.setTo(to);
         message.setSubject(subject);
         message.setText(body);

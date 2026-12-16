@@ -113,17 +113,33 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
         return jdbcTemplate.queryForObject(MY_SELECT + " WHERE id = ?", MY_MAPPER, id);
     }
 
-    /** A factory paying for a membership plan: priced in USD from {@link ManufacturerPlan}. */
+    /**
+     * The Basic listing is paid for only when its fee is due: Basic costs money, the factory is past
+     * the free places and has not paid within the last year. Paid plans already include it.
+     */
+    private void requireBasicFeeDue(Manufacturer manufacturer, ManufacturerPlan current) {
+        if (current != ManufacturerPlan.BASIC) {
+            throw new BadRequestException("You are already on a higher plan (" + current.displayName() + ")");
+        }
+        ManufacturerPlanPrices.BasicFee fee = manufacturerPlanPrices != null
+                ? manufacturerPlanPrices.basicFee(manufacturer) : null;
+        if (fee == null || !fee.due()) {
+            throw new BadRequestException(fee != null && fee.paidUntil() != null && fee.paidUntil().isAfter(java.time.Instant.now())
+                    ? "Your Basic listing is already paid for this year"
+                    : "The basic listing does not need a payment");
+        }
+    }
+
+    /** A factory paying for a membership plan: priced in USD from the admin-set plan prices. */
     private MyPayment submitManufacturer(User user, String plan, String region, String reference, MultipartFile proof) {
         Manufacturer manufacturer = manufacturerRepository.findByUserId(user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Manufacturer", "userId", user.getId()));
         ManufacturerPlan target = ManufacturerPlan.parse(plan)
                 .orElseThrow(() -> new BadRequestException("Unknown plan: " + plan));
-        if (target == ManufacturerPlan.BASIC) {
-            throw new BadRequestException("The basic listing does not need a payment");
-        }
         ManufacturerPlan current = ManufacturerPlan.of(manufacturer.getMembershipPlan());
-        if (current == target) {
+        if (target == ManufacturerPlan.BASIC) {
+            requireBasicFeeDue(manufacturer, current);
+        } else if (current == target) {
             throw new BadRequestException("You are already on the " + target.displayName() + " plan");
         }
         if (current.compareTo(target) > 0) {
@@ -272,11 +288,17 @@ public class PlanPaymentServiceImpl implements PlanPaymentService {
             if (manufacturerId == null) {
                 throw new BadRequestException("The factory for this payment no longer exists");
             }
-            // Never lowers a limit an admin already raised by hand
-            int updated = jdbcTemplate.update("""
-                    UPDATE manufacturers SET membership_plan = ?, premium = true,
-                        product_limit = GREATEST(product_limit, ?), updated_at = now()
-                    WHERE id = ?""", plan.name(), plan.productLimit(), manufacturerId);
+            int planLimit = manufacturerPlanPrices != null ? manufacturerPlanPrices.productLimit(plan) : plan.productLimit();
+            // Never lowers a limit an admin already raised by hand. A Basic payment keeps the factory's
+            // plan as it is (it may have moved up since paying) and only records the paid year.
+            int updated = plan == ManufacturerPlan.BASIC
+                    ? jdbcTemplate.update("""
+                            UPDATE manufacturers SET product_limit = GREATEST(product_limit, ?), updated_at = now()
+                            WHERE id = ?""", planLimit, manufacturerId)
+                    : jdbcTemplate.update("""
+                            UPDATE manufacturers SET membership_plan = ?, premium = true,
+                                product_limit = GREATEST(product_limit, ?), updated_at = now()
+                            WHERE id = ?""", plan.name(), planLimit, manufacturerId);
             if (updated == 0) throw new BadRequestException("The factory for this payment no longer exists");
         }
 

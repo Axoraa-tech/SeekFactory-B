@@ -6,15 +6,22 @@ import java.util.Optional;
 
 /**
  * Factory membership plans, as offered in the seller hub's "Global Enterprise Membership Plans".
- * Prices are annual, in USD, and are taken from here when a payment is submitted (the client never
- * sends an amount). An approved payment activates the plan and raises the product limit to at least
- * {@link #productLimit()}; "unlimited" plans use the highest limit the platform allows.
+ * Prices are annual, in USD. The values here are the built-in defaults; admins change price and
+ * allowances per plan (ManufacturerPlanPrices), and payments are priced from that on the server (the
+ * client never sends an amount). An approved payment activates the plan and raises the product limit
+ * to at least the plan's limit; "unlimited" uses the highest limit the platform allows (1000).
+ * Video seeks were never capped before admins could set a cap, so every plan starts unlimited.
  */
 public enum ManufacturerPlan {
-    BASIC("Basic Listing", new BigDecimal("0"), 3),
+    /** Free for the first {@link #BASIC_FREE_SLOTS} approved factories; later ones pay the yearly fee. */
+    BASIC("Basic Listing", new BigDecimal("300"), 3),
     PREMIUM("Premium", new BigDecimal("1000"), 20),
     VIP("VIP Global Partner", new BigDecimal("10000"), 1000),
     STRATEGIC("Strategic Global VIP", new BigDecimal("20000"), 1000);
+
+    /** Approved factories that get the Basic listing free, unless an admin changes it. */
+    public static final int BASIC_FREE_SLOTS = 500;
+    private static final int UNLIMITED = 1000;
 
     private final String displayName;
     private final BigDecimal priceUsd;
@@ -29,6 +36,7 @@ public enum ManufacturerPlan {
     public String displayName() { return displayName; }
     public BigDecimal priceUsd() { return priceUsd; }
     public int productLimit() { return productLimit; }
+    public int videoLimit() { return UNLIMITED; }
 
     /** The plan for a code such as "premium" or "VIP"; empty when unknown. */
     public static Optional<ManufacturerPlan> parse(String code) {

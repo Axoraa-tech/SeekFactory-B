@@ -21,6 +21,8 @@ import seekfactory.axoraa.exceptions.ResourceNotFoundException;
 import seekfactory.axoraa.repository.ManufacturerRepository;
 import seekfactory.axoraa.repository.ProductLimitRequestRepository;
 import seekfactory.axoraa.repository.ProductRepository;
+import seekfactory.axoraa.repository.Reels.ReelRepository;
+import seekfactory.axoraa.enums.ManufacturerPlan;
 
 import java.time.Instant;
 import java.util.EnumSet;
@@ -31,8 +33,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Per-factory product allowance and the manual upgrade-request queue.
- * No pricing or payment is involved: an admin raises the limit by hand.
+ * Per-factory product allowance, the plan's video allowance, and the manual upgrade-request queue.
+ * No payment is involved here: an admin raises a factory's product limit by hand, and sets each
+ * plan's limits in Admin > Pricing Config.
  */
 @Slf4j
 @Service
@@ -46,6 +49,8 @@ public class ProductLimitService {
     private final ManufacturerRepository manufacturerRepository;
     private final ProductRepository productRepository;
     private final ProductLimitRequestRepository requestRepository;
+    private final ReelRepository reelRepository;
+    private final ManufacturerPlanPrices planSettings;
 
     public static int limitOf(Manufacturer m) {
         return m.getProductLimit() != null ? m.getProductLimit() : Manufacturer.DEFAULT_PRODUCT_LIMIT;
@@ -66,6 +71,28 @@ public class ProductLimitService {
         }
     }
 
+    /**
+     * Locks the factory row and throws if one more video seek would exceed its plan's video limit
+     * (paused seeks count; deleting one frees a place). Seeks already posted are never removed.
+     */
+    public void requireRoomForVideo(Manufacturer manufacturer) {
+        Manufacturer locked = manufacturerRepository.findByIdForUpdate(manufacturer.getId()).orElse(manufacturer);
+        ManufacturerPlan plan = ManufacturerPlan.of(locked.getMembershipPlan());
+        int limit = planSettings.videoLimit(plan);
+        if (limit >= MAX_LIMIT) return;
+        long count = reelRepository.countByManufacturerId(locked.getId());
+        if (count >= limit) {
+            throw new ForbiddenException("Video limit reached: your " + plan.displayName() + " plan allows " + limit
+                    + " video" + (limit == 1 ? "" : "s") + " and you have " + count
+                    + ". Delete a video or upgrade your plan to post more.");
+        }
+    }
+
+    /** Product limit a new factory starts with: the Basic listing's. */
+    public int newFactoryLimit() {
+        return planSettings.productLimit(ManufacturerPlan.BASIC);
+    }
+
     @Transactional(readOnly = true)
     public ProductUsageResponse usage(Manufacturer manufacturer) {
         int limit = limitOf(manufacturer);
@@ -73,8 +100,13 @@ public class ProductLimitService {
         ProductLimitRequestResponse latest = requestRepository
                 .findFirstByManufacturerIdOrderByCreatedAtDesc(manufacturer.getId())
                 .map(ProductLimitService::toResponse).orElse(null);
-        return new ProductUsageResponse(count, limit, count < limit, latest,
-                seekfactory.axoraa.enums.ManufacturerPlan.of(manufacturer.getMembershipPlan()).name().toLowerCase(java.util.Locale.ROOT));
+        ManufacturerPlan plan = ManufacturerPlan.of(manufacturer.getMembershipPlan());
+        int videoLimit = planSettings.videoLimit(plan);
+        int videoCount = (int) reelRepository.countByManufacturerId(manufacturer.getId());
+        ManufacturerPlanPrices.BasicFee fee = planSettings.basicFee(manufacturer);
+        return new ProductUsageResponse(count, limit, count < limit, latest, plan.name().toLowerCase(Locale.ROOT),
+                videoCount, videoLimit, videoLimit >= MAX_LIMIT || videoCount < videoLimit,
+                fee.due(), fee.priceUsd(), fee.paidUntil());
     }
 
     public ProductLimitRequestResponse requestUpgrade(Manufacturer manufacturer, ProductLimitUpgradeRequest body) {

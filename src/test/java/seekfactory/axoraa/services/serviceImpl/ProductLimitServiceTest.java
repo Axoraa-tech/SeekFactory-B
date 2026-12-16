@@ -16,6 +16,8 @@ import seekfactory.axoraa.exceptions.ForbiddenException;
 import seekfactory.axoraa.repository.ManufacturerRepository;
 import seekfactory.axoraa.repository.ProductLimitRequestRepository;
 import seekfactory.axoraa.repository.ProductRepository;
+import seekfactory.axoraa.repository.Reels.ReelRepository;
+import seekfactory.axoraa.enums.ManufacturerPlan;
 
 import java.util.Optional;
 
@@ -28,6 +30,8 @@ class ProductLimitServiceTest {
     @Mock ManufacturerRepository manufacturerRepository;
     @Mock ProductRepository productRepository;
     @Mock ProductLimitRequestRepository requestRepository;
+    @Mock ReelRepository reelRepository;
+    @Mock ManufacturerPlanPrices planSettings;
     @InjectMocks ProductLimitService service;
     private Manufacturer factory;
 
@@ -37,6 +41,48 @@ class ProductLimitServiceTest {
         factory.setId("f1");
         lenient().when(manufacturerRepository.findByIdForUpdate("f1")).thenReturn(Optional.of(factory));
         lenient().when(requestRepository.save(any(ProductLimitRequest.class))).thenAnswer(i -> i.getArgument(0));
+        lenient().when(planSettings.basicFee(any())).thenReturn(
+                new ManufacturerPlanPrices.BasicFee(false, java.math.BigDecimal.valueOf(300), null));
+        lenient().when(planSettings.videoLimit(any())).thenReturn(MAX_VIDEOS);
+    }
+
+    private static final int MAX_VIDEOS = ProductLimitService.MAX_LIMIT;
+
+    @Test void videosAreUnlimitedUntilAnAdminSetsALimit() {
+        service.requireRoomForVideo(factory);
+        verify(reelRepository, never()).countByManufacturerId(any());
+        assertThat(service.usage(factory).canAddVideo()).isTrue();
+    }
+
+    @Test void blocksTheNextVideoAtThePlanLimit() {
+        when(planSettings.videoLimit(ManufacturerPlan.BASIC)).thenReturn(4);
+        when(reelRepository.countByManufacturerId("f1")).thenReturn(3L);
+        service.requireRoomForVideo(factory);
+
+        when(reelRepository.countByManufacturerId("f1")).thenReturn(4L);
+        assertThatThrownBy(() -> service.requireRoomForVideo(factory))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("Basic Listing plan allows 4 videos and you have 4");
+        var usage = service.usage(factory);
+        assertThat(usage.videoCount()).isEqualTo(4);
+        assertThat(usage.videoLimit()).isEqualTo(4);
+        assertThat(usage.canAddVideo()).isFalse();
+    }
+
+    @Test void videoLimitFollowsTheFactorysPlan() {
+        factory.setMembershipPlan("PREMIUM");
+        when(planSettings.videoLimit(ManufacturerPlan.PREMIUM)).thenReturn(20);
+        when(reelRepository.countByManufacturerId("f1")).thenReturn(19L);
+        service.requireRoomForVideo(factory);
+        verify(planSettings).videoLimit(ManufacturerPlan.PREMIUM);
+    }
+
+    @Test void usageReportsTheBasicFee() {
+        when(planSettings.basicFee(factory)).thenReturn(
+                new ManufacturerPlanPrices.BasicFee(true, java.math.BigDecimal.valueOf(300), null));
+        var usage = service.usage(factory);
+        assertThat(usage.basicFeeDue()).isTrue();
+        assertThat(usage.basicPriceUsd()).isEqualByComparingTo("300");
     }
 
     @Test void newFactoryDefaultsToThreeProducts() {

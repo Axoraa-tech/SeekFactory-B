@@ -105,4 +105,47 @@ class PlanPaymentManufacturerTest {
         verify(jdbc).update(contains("product_limit = GREATEST(product_limit, ?)"), eq("PREMIUM"), eq(20), eq("m1"));
         verify(jdbc).update(contains("status = 'APPROVED'"), eq("admin"), eq("p1"));
     }
+
+    @Test
+    void basicListingIsPaidOnlyWhenItsFeeIsDue() {
+        ManufacturerPlanPrices plans = mock(ManufacturerPlanPrices.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "manufacturerPlanPrices", plans);
+        when(plans.basicFee(factory)).thenReturn(new ManufacturerPlanPrices.BasicFee(false, new BigDecimal("300"), null));
+        assertThatThrownBy(() -> service.submit("u1", "basic", "china", null, proof()))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("does not need a payment");
+
+        when(plans.basicFee(factory)).thenReturn(new ManufacturerPlanPrices.BasicFee(true, new BigDecimal("300"), null));
+        when(plans.priceUsd(ManufacturerPlan.BASIC)).thenReturn(new BigDecimal("300"));
+        service.submit("u1", "basic", "india", "WX-9", proof());
+        verify(jdbc).update(contains("'MANUFACTURER'"), anyId(), eq("u1"), eq("m1"), eq("BASIC"), eq("Basic Listing"),
+                eq("india"), eq(new BigDecimal("300")), eq("WX-9"), any(), any(), any(), eq("Laser Works"), eq("China"),
+                any(), eq(PNG), eq("image/png"), eq("alipay.png"), eq(PNG.length));
+
+        // Paid plans already include the listing
+        factory.setMembershipPlan("PREMIUM");
+        assertThatThrownBy(() -> service.submit("u1", "basic", "china", null, proof()))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("higher plan");
+    }
+
+    @Test
+    void approvingABasicPaymentKeepsThePlanAndUsesTheAdminLimit() {
+        ManufacturerPlanPrices plans = mock(ManufacturerPlanPrices.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "manufacturerPlanPrices", plans);
+        when(plans.productLimit(ManufacturerPlan.BASIC)).thenReturn(5);
+        Map<String, Object> row = new HashMap<>();
+        row.put("user_id", "u1");
+        row.put("account_type", "MANUFACTURER");
+        row.put("manufacturer_plan", "BASIC");
+        row.put("manufacturer_id", "m1");
+        row.put("plan_name", "Basic Listing");
+        row.put("status", "PENDING");
+        when(jdbc.queryForList(contains("FOR UPDATE"), eq("p1"))).thenReturn(List.of(row));
+        when(jdbc.update(contains("UPDATE manufacturers"), eq(5), eq("m1"))).thenReturn(1);
+
+        service.approve("p1", "admin");
+
+        verify(jdbc).update(argThat((String sql) -> sql.contains("GREATEST(product_limit, ?)") && !sql.contains("membership_plan")),
+                eq(5), eq("m1"));
+        verify(jdbc).update(contains("status = 'APPROVED'"), eq("admin"), eq("p1"));
+    }
 }

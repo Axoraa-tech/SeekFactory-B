@@ -47,6 +47,10 @@ public class AuthServiceImpl implements AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private seekfactory.axoraa.services.AdminAlertService adminAlerts;
 
+    /** Admin-set plan limits; absent in unit tests (the built-in Basic limit then applies). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ManufacturerPlanPrices manufacturerPlanPrices;
+
     private final UserRepository userRepository;
     private final seekfactory.axoraa.services.PhoneNumberService phoneNumbers;
     private final ManufacturerRepository manufacturerRepository;
@@ -111,6 +115,9 @@ public class AuthServiceImpl implements AuthService {
                     .verified(false)
                     .verificationStatus(VerificationStatus.PENDING)
                     .premium(false)
+                    .productLimit(manufacturerPlanPrices != null
+                            ? manufacturerPlanPrices.productLimit(seekfactory.axoraa.enums.ManufacturerPlan.BASIC)
+                            : Manufacturer.DEFAULT_PRODUCT_LIMIT)
                     .build();
 
             manufacturerRepository.save(m);

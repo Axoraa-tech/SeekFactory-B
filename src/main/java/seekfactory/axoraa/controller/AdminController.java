@@ -202,15 +202,20 @@ public class AdminController {
     }
 
     @PutMapping("/pricing/manufacturer-plans/{code}")
-    @Operation(summary = "Set the annual USD price of a factory membership plan")
+    @Operation(summary = "Set a factory membership plan's yearly USD price, product and video limits (1000 = unlimited), "
+            + "and for Basic how many approved factories get it free; omitted limits stay as they are")
     public ResponseEntity<ApiResponse<Void>> updateManufacturerPlanPrice(
             @PathVariable String code, @Valid @RequestBody ManufacturerPlanPriceRequest request) {
-        manufacturerPlanPrices.setPriceUsd(code, request.priceUsd());
-        return ResponseEntity.ok(ApiResponse.ok("Factory plan price updated successfully"));
+        manufacturerPlanPrices.update(code, request.priceUsd(), request.productLimit(), request.videoLimit(),
+                request.freeSlots());
+        return ResponseEntity.ok(ApiResponse.ok("Factory plan updated successfully"));
     }
 
     public record ManufacturerPlanPriceRequest(
-            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("0.00") java.math.BigDecimal priceUsd) {}
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.DecimalMin("0.00") java.math.BigDecimal priceUsd,
+            Integer productLimit,
+            Integer videoLimit,
+            Integer freeSlots) {}
 
     /* ─── Pricing plans ─── */
 

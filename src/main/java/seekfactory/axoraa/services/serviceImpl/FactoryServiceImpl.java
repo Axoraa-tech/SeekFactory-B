@@ -609,6 +609,7 @@ public class FactoryServiceImpl implements FactoryService {
     public ReelResponse addSeek(String userId, ReelCreateRequest request) {
         Manufacturer manufacturer = getOrCreateManufacturer(userId);
         requireApprovedForSeeks(manufacturer);
+        productLimitService.requireRoomForVideo(manufacturer);
         requireMediaUrl(request.getPosterUrl(), "posterUrl");
         if (request.getVideoUrl() != null && !request.getVideoUrl().isBlank()) {
             requireMediaUrl(request.getVideoUrl(), "videoUrl");
@@ -1035,6 +1036,12 @@ public class FactoryServiceImpl implements FactoryService {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
+    /** The Basic listing's product limit (built-in default when the service is a test mock). */
+    private int newFactoryLimit() {
+        int limit = productLimitService.newFactoryLimit();
+        return limit > 0 ? limit : Manufacturer.DEFAULT_PRODUCT_LIMIT;
+    }
+
     private Manufacturer getOrCreateManufacturer(String userId) {
         return manufacturerRepository.findByUserId(userId)
                 .orElseGet(() -> {
@@ -1057,6 +1064,7 @@ public class FactoryServiceImpl implements FactoryService {
                             .factorySize("35,000 sq.m")
                             .employees("250+ Engineers")
                             .description("Certified precision manufacturing, CNC machining, and industrial fabrication.")
+                            .productLimit(newFactoryLimit())
                             .build();
 
                     return manufacturerRepository.save(m);

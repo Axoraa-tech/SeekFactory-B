@@ -22,6 +22,9 @@ public interface ReelRepository extends JpaRepository<Reel, String> {
 
     List<Reel> findByManufacturerIdOrderByCreatedAtDesc(String manufacturerId);
 
+    /** Every seek of a factory, paused ones included: they count against the plan's video limit. */
+    long countByManufacturerId(String manufacturerId);
+
     /** Whether another seek still uses this video (before deleting its file). */
     boolean existsByVideoUrlAndIdNot(String videoUrl, String id);
 

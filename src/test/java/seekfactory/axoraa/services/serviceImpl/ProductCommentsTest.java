@@ -33,7 +33,8 @@ class ProductCommentsTest {
     private final UserRepository users = mock(UserRepository.class);
     private final CommentLikeRepository likes = mock(CommentLikeRepository.class);
     private final ProductRepository products = mock(ProductRepository.class);
-    private final CommentServiceImpl service = new CommentServiceImpl(comments, reels, users, likes, products);
+    private final CommentServiceImpl service = new CommentServiceImpl(comments, reels, users, likes, products,
+            mock(seekfactory.axoraa.repository.UserBlockRepository.class));
 
     private Product product;
 

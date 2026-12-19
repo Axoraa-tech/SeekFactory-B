@@ -25,7 +25,7 @@ class AdminAlertServiceTest {
     }
 
     private static AdminAlertService.Settings settings(boolean on, List<String> to, boolean newUser, boolean newMfr) {
-        return new AdminAlertService.Settings(on, to, newUser, newMfr, true, true, null);
+        return new AdminAlertService.Settings(on, to, newUser, newMfr, true, true, true, null);
     }
 
     @Test
@@ -65,6 +65,24 @@ class AdminAlertServiceTest {
         assertThatThrownBy(() -> AdminAlertService.cleanRecipients(List.of("not-an-email"))).isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> service.updateSettings(settings(true, List.of(), true, true), "admin"))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void reportAlertsNeverContainPrivateMessageText() {
+        saved(settings(true, List.of("a@x.com"), true, true));
+        service.newReport("MESSAGE", "SCAM", "send the money to my account", "Asha", "Troll");
+        verify(mail).send(eq("a@x.com"), contains("New report: MESSAGE (SCAM)"),
+                argThat(body -> !body.contains("send the money") && body.contains("/admin/reports")));
+
+        service.newReport("COMMENT", "SPAM", "cheap watches", "Asha", "Troll");
+        verify(mail).send(eq("a@x.com"), contains("COMMENT"), contains("cheap watches"));
+    }
+
+    @Test
+    void reportAlertsCanBeTurnedOff() {
+        saved(new AdminAlertService.Settings(true, List.of("a@x.com"), true, true, true, true, false, null));
+        service.newReport("COMMENT", "SPAM", "x", "Asha", "Troll");
+        verifyNoInteractions(mail);
     }
 
     @Test

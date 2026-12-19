@@ -28,13 +28,16 @@ import java.util.regex.Pattern;
 @Service
 public class AdminAlertService {
 
-    public enum Event { NEW_USER, NEW_MANUFACTURER, NEW_CONTENT, NEW_PAYMENT }
+    public enum Event { NEW_USER, NEW_MANUFACTURER, NEW_CONTENT, NEW_PAYMENT, NEW_REPORT }
 
-    /** What the admin chose. {@code recipients} are email addresses. */
+    /**
+     * What the admin chose. {@code recipients} are email addresses. {@code newReport} may be left out by
+     * an older admin page: it then keeps its saved value (on by default).
+     */
     public record Settings(boolean enabled, List<String> recipients, boolean newUser, boolean newManufacturer,
-                           boolean newContent, boolean newPayment, Instant updatedAt) {
+                           boolean newContent, boolean newPayment, Boolean newReport, Instant updatedAt) {
         public static Settings defaults() {
-            return new Settings(false, List.of(), true, true, true, true, null);
+            return new Settings(false, List.of(), true, true, true, true, true, null);
         }
 
         boolean wants(Event event) {
@@ -44,6 +47,7 @@ public class AdminAlertService {
                 case NEW_MANUFACTURER -> newManufacturer;
                 case NEW_CONTENT -> newContent;
                 case NEW_PAYMENT -> newPayment;
+                case NEW_REPORT -> !Boolean.FALSE.equals(newReport);
             };
         }
     }
@@ -73,12 +77,13 @@ public class AdminAlertService {
                            coalesce((value->>'newManufacturer')::boolean, true) AS new_manufacturer,
                            coalesce((value->>'newContent')::boolean, true)      AS new_content,
                            coalesce((value->>'newPayment')::boolean, true)      AS new_payment,
+                           coalesce((value->>'newReport')::boolean, true)       AS new_report,
                            updated_at
                     FROM platform_settings WHERE key = ?
                     """, (rs, i) -> new Settings(
                     rs.getBoolean("enabled"), parseRecipients(rs.getString("recipients")),
                     rs.getBoolean("new_user"), rs.getBoolean("new_manufacturer"),
-                    rs.getBoolean("new_content"), rs.getBoolean("new_payment"),
+                    rs.getBoolean("new_content"), rs.getBoolean("new_payment"), rs.getBoolean("new_report"),
                     rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toInstant()), KEY);
         } catch (EmptyResultDataAccessException e) {
             return Settings.defaults();
@@ -87,17 +92,18 @@ public class AdminAlertService {
 
     public Settings updateSettings(Settings s, String adminId) {
         List<String> recipients = cleanRecipients(s.recipients());
+        boolean newReport = s.newReport() != null ? s.newReport() : !Boolean.FALSE.equals(getSettings().newReport());
         if (s.enabled() && recipients.isEmpty()) {
             throw new seekfactory.axoraa.exceptions.BadRequestException("Add at least one email address to turn alerts on");
         }
         jdbcTemplate.update("""
                 INSERT INTO platform_settings (key, value, updated_by, updated_at)
                 VALUES (?, jsonb_build_object('enabled', ?, 'recipients', ?::text, 'newUser', ?, 'newManufacturer', ?,
-                                              'newContent', ?, 'newPayment', ?), ?, now())
+                                              'newContent', ?, 'newPayment', ?, 'newReport', ?), ?, now())
                 ON CONFLICT (key) DO UPDATE
                   SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
                 """, KEY, s.enabled(), String.join(",", recipients), s.newUser(), s.newManufacturer(),
-                s.newContent(), s.newPayment(), adminId);
+                s.newContent(), s.newPayment(), newReport, adminId);
         log.info("Admin {} updated email alerts (on: {}, {} recipients)", adminId, s.enabled(), recipients.size());
         return getSettings();
     }
@@ -113,7 +119,8 @@ public class AdminAlertService {
                         new String[]{"New manufacturer", "registered and waiting for approval"},
                         new String[]{"New buyer", "someone signed up"},
                         new String[]{"New content", "a product or seek was added"},
-                        new String[]{"New payment", "a plan payment is waiting for review"}),
+                        new String[]{"New payment", "a plan payment is waiting for review"},
+                        new String[]{"New report", "a user reported content or an account"}),
                 "Nothing to do. You can change which alerts you get in Admin > Settings > Email alerts.",
                 "Open the admin panel", siteUrl + "/admin/dashboard",
                 Instant.now());
@@ -160,8 +167,22 @@ public class AdminAlertService {
                 "Review payments", siteUrl + "/admin/payments", Instant.now()));
     }
 
-    private void notify(Event event, String subject, String body) {
-        Runnable send = () -> {
+    /**
+     * A user reported content or an account. Private message text is never put in the email: the
+     * admin reads it in the report queue.
+     */
+    public void newReport(String targetType, String reason, String preview, String reporter, String reportedUser) {
+        String shown = "MESSAGE".equals(targetType) ? "(private message, open the report to read it)" : preview;
+        notify(Event.NEW_REPORT, "New report: " + safe(targetType) + " (" + safe(reason) + ")", AlertEmail.render(
+                "New report to review",
+                "A user reported something on SeekFactory. App store rules expect reports to be handled within 24 hours.",
+                rows("Type", targetType, "Reason", reason, "Content", shown, "Reported by", reporter,
+                        "Reported account", reportedUser),
+                "Review the report, then resolve it (remove the content if needed) or dismiss it.",
+                "Review reports", siteUrl + "/admin/reports", Instant.now()));
+    }
+
+    private void notify(Event event, String subject, String body) {        Runnable send = () -> {
             try {
                 Settings settings = getSettings();
                 if (!settings.wants(event)) return;

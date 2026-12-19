@@ -54,3 +54,16 @@ the repository test run.
 This PR targets `dev`. Creating it does not merge or deploy it, and production
 was not changed. Review the backend database role and any direct client usage
 before any future deployment to another environment.
+
+## V42: content_reports and user_blocks
+
+V42 (report and block) creates `public.content_reports` and `public.user_blocks`
+and secures them at creation time the same way: RLS enabled, all table
+privileges revoked from `PUBLIC`, and from `anon` / `authenticated` when those
+roles exist. No client-facing policies. Reports can hold private message text
+(a short snapshot for the admin queue), so they must only be read through the
+backend: `POST /api/v1/reports` and `GET/POST/DELETE /api/v1/blocks` (any
+signed-in user) and `GET/PUT /api/v1/admin/reports` (ROLE_ADMIN).
+
+`ReportsAndBlocksMigrationTest` runs the real V42 SQL on a disposable embedded
+PostgreSQL (open-report dedupe, one-way block pairs, no self-block, RLS on).

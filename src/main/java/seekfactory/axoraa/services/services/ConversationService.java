@@ -53,4 +53,10 @@ public interface ConversationService {
 
     /** Throws unless the user is the buyer or the factory in this conversation. */
     void assertParticipant(String conversationId, String userId);
+
+    /**
+     * Admin moderation: deletes a message for everyone (the same "deleted message" state as when its
+     * sender deletes it). Returns false when there was nothing to delete.
+     */
+    boolean removeMessageForModeration(String messageId);
 }

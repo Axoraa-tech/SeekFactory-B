@@ -18,6 +18,8 @@ public class CommentResponse {
     private String reelId;
     /** The product commented on; null for a seek comment. */
     private String productId;
+    /** User id of the author (to block them). */
+    private String authorId;
     private String authorName;
     private String authorAvatarUrl;
     private String authorCompany;

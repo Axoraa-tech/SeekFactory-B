@@ -18,9 +18,11 @@ import seekfactory.axoraa.repository.Comments.CommentLikeRepository;
 import seekfactory.axoraa.repository.Comments.CommentRepository;
 import seekfactory.axoraa.repository.ProductRepository;
 import seekfactory.axoraa.repository.Reels.ReelRepository;
+import seekfactory.axoraa.repository.UserBlockRepository;
 import seekfactory.axoraa.repository.UserRepository;
 import seekfactory.axoraa.services.services.CommentService;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +48,7 @@ public class CommentServiceImpl implements CommentService {
     private final UserRepository userRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final ProductRepository productRepository;
+    private final UserBlockRepository userBlockRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -55,9 +58,7 @@ public class CommentServiceImpl implements CommentService {
         List<Comment> comments = commentRepository
                 .findByReelIdAndParentIsNullOrderByCreatedAtDesc(reelId);
 
-        List<CommentResponse> responses = comments.stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+        List<CommentResponse> responses = withoutBlocked(comments, viewerId);
 
         if (viewerId != null) {
             markLiked(responses, commentLikeRepository.findLikedCommentIdsOnReel(viewerId, reelId));
@@ -68,14 +69,60 @@ public class CommentServiceImpl implements CommentService {
     @Override
     @Transactional(readOnly = true)
     public List<CommentResponse> listByProductId(String productId, String viewerId) {
-        List<CommentResponse> responses = commentRepository
-                .findByProductIdAndParentIsNullOrderByCreatedAtDesc(productId).stream()
-                .map(this::mapToResponse)
-                .collect(Collectors.toList());
+        List<CommentResponse> responses = withoutBlocked(
+                commentRepository.findByProductIdAndParentIsNullOrderByCreatedAtDesc(productId), viewerId);
         if (viewerId != null) {
             markLiked(responses, commentLikeRepository.findLikedCommentIdsOnProduct(viewerId, productId));
         }
         return responses;
+    }
+
+    /**
+     * Maps top-level comments, leaving out comments and replies written by users the viewer blocked
+     * (a blocked user's comment goes with its whole thread). Guests see everything.
+     */
+    private List<CommentResponse> withoutBlocked(List<Comment> comments, String viewerId) {
+        Set<String> blocked = viewerId == null ? Set.of() : new HashSet<>(userBlockRepository.findBlockedUserIds(viewerId));
+        List<CommentResponse> responses = new ArrayList<>();
+        for (Comment c : comments) {
+            if (isBlockedAuthor(c, blocked)) continue;
+            CommentResponse response = mapToResponse(c);
+            if (!blocked.isEmpty()) {
+                response.setReplies(c.getReplies().stream()
+                        .filter(r -> !isBlockedAuthor(r, blocked))
+                        .map(this::mapToReplyResponse)
+                        .collect(Collectors.toList()));
+            }
+            responses.add(response);
+        }
+        return responses;
+    }
+
+    private static boolean isBlockedAuthor(Comment c, Set<String> blocked) {
+        return !blocked.isEmpty() && c.getUser() != null && blocked.contains(c.getUser().getId());
+    }
+
+    @Override
+    public boolean removeForModeration(String commentId) {
+        Comment comment = commentRepository.findForUpdate(commentId).orElse(null);
+        if (comment == null) return false;
+        Comment parent = comment.getParent();
+        if (parent != null) {
+            // A reply: drop it from its thread (orphan removal deletes it). Replies never counted.
+            parent.getReplies().remove(comment);
+            commentRepository.save(parent);
+        } else {
+            if (comment.getReel() != null) {
+                // Only top-level seek comments are counted on the seek (see addComment)
+                reelRepository.findForUpdate(comment.getReel().getId()).ifPresent(reel -> {
+                    reel.setCommentsCount(Math.max(0, reel.getCommentsCount() - 1));
+                    reelRepository.save(reel);
+                });
+            }
+            commentRepository.delete(comment); // replies cascade; likes cascade in the database
+        }
+        log.info("Comment {} removed by moderation", commentId);
+        return true;
     }
 
     private static void markLiked(List<CommentResponse> responses, List<String> likedIds) {
@@ -197,6 +244,7 @@ public class CommentServiceImpl implements CommentService {
                 .id(comment.getId())
                 .reelId(comment.getReel() != null ? comment.getReel().getId() : null)
                 .productId(comment.getProduct() != null ? comment.getProduct().getId() : null)
+                .authorId(comment.getUser() != null ? comment.getUser().getId() : null)
                 .authorName(comment.getAuthorName())
                 .authorAvatarUrl(comment.getAuthorAvatarUrl())
                 .authorCompany(comment.getAuthorCompany())
@@ -214,6 +262,7 @@ public class CommentServiceImpl implements CommentService {
     private CommentReplyResponse mapToReplyResponse(Comment reply) {
         return CommentReplyResponse.builder()
                 .id(reply.getId())
+                .authorId(reply.getUser() != null ? reply.getUser().getId() : null)
                 .authorName(reply.getAuthorName())
                 .authorAvatarUrl(reply.getAuthorAvatarUrl())
                 .authorCompany(reply.getAuthorCompany())

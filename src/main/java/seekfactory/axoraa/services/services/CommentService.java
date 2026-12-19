@@ -25,4 +25,10 @@ public interface CommentService {
     CommentResponse addProductComment(String productId, String userId, CommentCreateRequest request);
 
     CommentReplyResponse addReply(String commentId, String userId, ReplyCreateRequest request);
+
+    /**
+     * Admin moderation: deletes a comment (with its replies and likes) and fixes the seek's comment
+     * count. Returns false when it was already gone.
+     */
+    boolean removeForModeration(String commentId);
 }

@@ -61,6 +61,7 @@ class ConversationServiceImplTest {
     @Mock private NotificationService notificationService;
     @Mock private PresenceService presenceService;
     @Mock private seekfactory.axoraa.services.ChatEventBus chatEventBus;
+    @Mock private seekfactory.axoraa.repository.UserBlockRepository userBlockRepository;
 
     @InjectMocks private ConversationServiceImpl service;
 
@@ -127,6 +128,47 @@ class ConversationServiceImplTest {
                 .attachmentName("drawing.png").build();
         service.sendMessage("c-1", "u-buyer", req);
         assertThat(conversation.getLastMessageText()).endsWith("drawing.png");
+    }
+
+    @Test
+    void blockEitherWayRefusesMessagesBothWays() {
+        when(userBlockRepository.existsBetween("u-buyer", "u-supplier")).thenReturn(true);
+        MessageSendRequest req = MessageSendRequest.builder().messageText("hello").build();
+
+        assertThatThrownBy(() -> service.sendMessage("c-1", "u-buyer", req))
+                .isInstanceOf(ForbiddenException.class).hasMessage("You can't message this account.");
+        assertThatThrownBy(() -> service.sendMessage("c-1", "u-supplier", req))
+                .isInstanceOf(ForbiddenException.class).hasMessage("You can't message this account.");
+        verify(messageRepository, never()).save(any());
+        verify(chatEventBus, never()).publish(anyString(), anyString());
+    }
+
+    @Test
+    void blockRefusesStartingANewConversationWithTheFactory() {
+        when(manufacturerRepository.findById("mfr-1")).thenReturn(Optional.of(factory));
+        when(conversationRepository.findByBuyerIdAndManufacturerId("u-buyer", "mfr-1")).thenReturn(Optional.empty());
+        when(userBlockRepository.existsBetween("u-buyer", "u-supplier")).thenReturn(true);
+        var start = new seekfactory.axoraa.dto.Request.message.StartConversationRequest();
+        start.setManufacturerId("mfr-1");
+
+        assertThatThrownBy(() -> service.getOrCreateConversation("u-buyer", start))
+                .isInstanceOf(ForbiddenException.class).hasMessage("You can't message this account.");
+        verify(conversationRepository, never()).save(any());
+    }
+
+    @Test
+    void moderationDeletesAMessageForEveryone() {
+        Message m = Message.builder().conversation(conversation).sender(buyer)
+                .senderType(seekfactory.axoraa.enums.SenderType.USER).messageText("rude").build();
+        m.setId("m-9");
+        when(messageRepository.findById("m-9")).thenReturn(Optional.of(m));
+        org.mockito.Mockito.doReturn(m).when(messageRepository).save(m);
+
+        assertThat(service.removeMessageForModeration("m-9")).isTrue();
+        assertThat(m.getDeletedAt()).isNotNull();
+        assertThat(m.getMessageText()).isEmpty();
+        verify(chatEventBus).publish("c-1", "m-9");
+        assertThat(service.removeMessageForModeration("m-9")).isFalse(); // already deleted
     }
 
     @Test

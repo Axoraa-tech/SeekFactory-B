@@ -72,6 +72,18 @@ public class ConversationServiceImpl implements ConversationService {
     private final PresenceService presenceService;
     private final seekfactory.axoraa.services.ChatEventBus chatEventBus;
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private final seekfactory.axoraa.repository.UserBlockRepository userBlockRepository;
+
+    static final String BLOCKED_MESSAGE = "You can't message this account.";
+
+    /** Refuses when the buyer or the factory's owner has blocked the other. */
+    private void requireNotBlocked(User buyer, Manufacturer manufacturer) {
+        User owner = manufacturer.getUser();
+        if (buyer == null || owner == null) return;
+        if (userBlockRepository.existsBetween(buyer.getId(), owner.getId())) {
+            throw new ForbiddenException(BLOCKED_MESSAGE);
+        }
+    }
 
     @org.springframework.context.event.EventListener
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
@@ -136,6 +148,7 @@ public class ConversationServiceImpl implements ConversationService {
         if (existing.isPresent()) {
             conversation = existing.get();
         } else {
+            requireNotBlocked(buyer, manufacturer);
             conversation = Conversation.builder()
                     .buyer(buyer)
                     .manufacturer(manufacturer)
@@ -206,6 +219,7 @@ public class ConversationServiceImpl implements ConversationService {
                     conversationId, userId, request.getClientMessageId());
             if (previous.isPresent()) return mapToMessageResponse(previous.get());
         }
+        requireNotBlocked(conversation.getBuyer(), conversation.getManufacturer());
         // An open stream is not a delivery/read acknowledgment. The reader explicitly marks read.
         if (senderType == SenderType.USER) {
             conversation.setUnreadCountSupplier(conversation.getUnreadCountSupplier() + 1);
@@ -306,20 +320,40 @@ public class ConversationServiceImpl implements ConversationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", "id", conversationId));
         Message message = ownMessage(conversationId, messageId, userId);
         if (message.getDeletedAt() == null) {
-            stampChange(message.getConversation(), message);
-            message.setDeletedAt(java.time.Instant.now());
-            message.setMessageText("");
-            message.setAttachmentName(null);
-            message.setAttachmentSize(null);
-            message.setAttachmentUrl(null);
-            message.setAttachmentContentType(null);
-            message.setOrder(null);
-            message = messageRepository.save(message);
-            refreshPreviewIfLatest(message.getConversation(), message, DELETED_PREVIEW);
+            message = markDeleted(message);
         }
         MessageResponse response = mapToMessageResponse(message);
         chatEventBus.publish(conversationId, response.getId());
         return response;
+    }
+
+    @Override
+    public boolean removeMessageForModeration(String messageId) {
+        Message found = messageRepository.findById(messageId).orElse(null);
+        if (found == null) return false;
+        String conversationId = found.getConversation().getId();
+        conversationRepository.findForUpdate(conversationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Conversation", "id", conversationId));
+        if (found.getDeletedAt() != null) return false;
+        Message message = markDeleted(found);
+        chatEventBus.publish(conversationId, message.getId());
+        log.info("Message {} in conversation {} removed by moderation", messageId, conversationId);
+        return true;
+    }
+
+    /** Deleted for everyone: text and attachment are cleared; the message stays in the thread as "deleted". */
+    private Message markDeleted(Message message) {
+        stampChange(message.getConversation(), message);
+        message.setDeletedAt(java.time.Instant.now());
+        message.setMessageText("");
+        message.setAttachmentName(null);
+        message.setAttachmentSize(null);
+        message.setAttachmentUrl(null);
+        message.setAttachmentContentType(null);
+        message.setOrder(null);
+        message = messageRepository.save(message);
+        refreshPreviewIfLatest(message.getConversation(), message, DELETED_PREVIEW);
+        return message;
     }
 
     /** A message of this conversation that the user sent; anything else is forbidden. */
@@ -401,12 +435,15 @@ public class ConversationServiceImpl implements ConversationService {
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", buyer.getId()));
         return conversationRepository
                 .findByBuyerIdAndManufacturerId(buyer.getId(), manufacturer.getId())
-                .orElseGet(() -> conversationRepository.save(Conversation.builder()
-                        .buyer(buyer)
-                        .manufacturer(manufacturer)
-                        .unreadCountBuyer(0)
-                        .unreadCountSupplier(0)
-                        .build()));
+                .orElseGet(() -> {
+                    requireNotBlocked(buyer, manufacturer);
+                    return conversationRepository.save(Conversation.builder()
+                            .buyer(buyer)
+                            .manufacturer(manufacturer)
+                            .unreadCountBuyer(0)
+                            .unreadCountSupplier(0)
+                            .build());
+                });
     }
 
     @Override
@@ -425,6 +462,7 @@ public class ConversationServiceImpl implements ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Conversation", "id", conversationId));
         validateParticipant(conversation, userId);
+        requireNotBlocked(conversation.getBuyer(), conversation.getManufacturer());
         String key = mediaStorageService.storePrivate(conversationId, file);
         String original = file.getOriginalFilename();
         String name = original != null && !original.isBlank()

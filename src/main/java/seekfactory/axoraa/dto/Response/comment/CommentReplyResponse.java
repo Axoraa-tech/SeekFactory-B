@@ -12,6 +12,8 @@ import lombok.NoArgsConstructor;
 public class CommentReplyResponse {
 
     private String id;
+    /** User id of the author (to block them). */
+    private String authorId;
     private String authorName;
     private String authorAvatarUrl;
     private String authorCompany;

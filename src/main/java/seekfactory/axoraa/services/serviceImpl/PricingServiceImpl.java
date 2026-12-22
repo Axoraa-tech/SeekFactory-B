@@ -60,14 +60,16 @@ public class PricingServiceImpl implements PricingService {
     }
 
     @Override
-    public void updateBuyerPlanPrices(String code, BigDecimal priceInr, BigDecimal priceCny) {
+    public void updateBuyerPlan(String code, BigDecimal priceInr, BigDecimal priceCny, String name) {
+        String newName = name == null || name.isBlank() ? null : name.strip();
         int updated = jdbcTemplate.update(
-                "UPDATE buyer_plans SET price_inr = ?, price_cny = ? WHERE code = ?",
-                priceInr, priceCny, code.toUpperCase(Locale.ROOT));
+                "UPDATE buyer_plans SET price_inr = ?, price_cny = ?, name = COALESCE(?, name) WHERE code = ?",
+                priceInr, priceCny, newName, code.toUpperCase(Locale.ROOT));
         if (updated == 0) {
             throw new ResourceNotFoundException("BuyerPlan", "code", code);
         }
-        log.info("Buyer plan {} prices set to INR {} / CNY {}", code, priceInr, priceCny);
+        log.info("Buyer plan {} set to INR {} / CNY {}{}", code, priceInr, priceCny,
+                newName == null ? "" : ", name \"" + newName + "\"");
     }
 
     @Override

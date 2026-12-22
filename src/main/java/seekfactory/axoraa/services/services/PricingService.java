@@ -12,8 +12,11 @@ public interface PricingService {
     /** Buyer membership plans (free, pro, enterprise) with INR and CNY prices. */
     List<BuyerPlanResponse> getBuyerPlans();
 
-    /** Admin: sets the monthly INR and CNY price of a buyer plan (code is case-insensitive). */
-    void updateBuyerPlanPrices(String code, BigDecimal priceInr, BigDecimal priceCny);
+    /**
+     * Admin: sets the monthly INR and CNY price of a buyer plan (code is case-insensitive) and,
+     * when name is not blank, the name buyers see.
+     */
+    void updateBuyerPlan(String code, BigDecimal priceInr, BigDecimal priceCny, String name);
 
     void upgradeManufacturerSubscription(String manufacturerId, String subscriptionId);
 }

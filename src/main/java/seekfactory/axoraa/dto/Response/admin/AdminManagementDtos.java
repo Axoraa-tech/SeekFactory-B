@@ -89,9 +89,11 @@ public final class AdminManagementDtos {
 
     public record RfqStatusRequest(@NotBlank String status) {}
 
+    /** name is optional: left out (or blank) keeps the plan's current name. */
     public record BuyerPlanPriceRequest(
             @NotNull @DecimalMin("0.00") BigDecimal priceInr,
-            @NotNull @DecimalMin("0.00") BigDecimal priceCny) {}
+            @NotNull @DecimalMin("0.00") BigDecimal priceCny,
+            @Size(max = 100) String name) {}
 
     public record PlanRequest(
             @NotBlank @Size(max = 100) String name,

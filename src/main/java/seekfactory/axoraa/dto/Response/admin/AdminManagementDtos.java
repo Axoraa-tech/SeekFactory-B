@@ -4,6 +4,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import seekfactory.axoraa.enums.BillingPeriod;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -28,7 +29,8 @@ public final class AdminManagementDtos {
     public record ManufacturerRow(
             String id, String slug, String name, String logoUrl, String country, String location,
             boolean verified, boolean premium, String planId, String planName,
-            String ownerName, String ownerEmail, long productCount, long reelCount, long quoteCount,
+            String ownerName, String ownerEmail, String ownerPhone,
+            long productCount, long reelCount, long quoteCount,
             int followerCount, Instant createdAt,
             String verificationStatus, Instant submittedAt) {}
 
@@ -89,11 +91,12 @@ public final class AdminManagementDtos {
 
     public record RfqStatusRequest(@NotBlank String status) {}
 
-    /** name is optional: left out (or blank) keeps the plan's current name. */
+    /** name and billingPeriod are optional: left out (or a blank name) keeps the plan's current one. */
     public record BuyerPlanPriceRequest(
             @NotNull @DecimalMin("0.00") BigDecimal priceInr,
             @NotNull @DecimalMin("0.00") BigDecimal priceCny,
-            @Size(max = 100) String name) {}
+            @Size(max = 100) String name,
+            BillingPeriod billingPeriod) {}
 
     public record PlanRequest(
             @NotBlank @Size(max = 100) String name,

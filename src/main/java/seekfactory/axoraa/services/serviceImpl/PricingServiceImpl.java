@@ -9,6 +9,7 @@ import seekfactory.axoraa.dto.Response.pricing.BuyerPlanResponse;
 import seekfactory.axoraa.dto.Response.pricing.SubscriptionPlanResponse;
 import seekfactory.axoraa.entity.Manufacturer;
 import seekfactory.axoraa.entity.SubscriptionPlan;
+import seekfactory.axoraa.enums.BillingPeriod;
 import seekfactory.axoraa.exceptions.ResourceNotFoundException;
 import seekfactory.axoraa.repository.ManufacturerRepository;
 import seekfactory.axoraa.repository.SubscriptionPlanRepository;
@@ -46,7 +47,7 @@ public class PricingServiceImpl implements PricingService {
     @Transactional(readOnly = true)
     public List<BuyerPlanResponse> getBuyerPlans() {
         return jdbcTemplate.query("""
-                SELECT code, name, price_inr, price_cny,
+                SELECT code, name, price_inr, price_cny, billing_period,
                        ARRAY(SELECT jsonb_array_elements_text(features_json)) AS features
                 FROM buyer_plans
                 ORDER BY sort_order
@@ -55,21 +56,26 @@ public class PricingServiceImpl implements PricingService {
                 .name(rs.getString("name"))
                 .priceInr(rs.getBigDecimal("price_inr"))
                 .priceCny(rs.getBigDecimal("price_cny"))
+                .billingPeriod(BillingPeriod.valueOf(rs.getString("billing_period")))
                 .features(List.of((String[]) rs.getArray("features").getArray()))
                 .build());
     }
 
     @Override
-    public void updateBuyerPlan(String code, BigDecimal priceInr, BigDecimal priceCny, String name) {
+    public void updateBuyerPlan(String code, BigDecimal priceInr, BigDecimal priceCny, String name,
+                                BillingPeriod billingPeriod) {
         String newName = name == null || name.isBlank() ? null : name.strip();
         int updated = jdbcTemplate.update(
-                "UPDATE buyer_plans SET price_inr = ?, price_cny = ?, name = COALESCE(?, name) WHERE code = ?",
-                priceInr, priceCny, newName, code.toUpperCase(Locale.ROOT));
+                "UPDATE buyer_plans SET price_inr = ?, price_cny = ?, name = COALESCE(?, name),"
+                        + " billing_period = COALESCE(?, billing_period) WHERE code = ?",
+                priceInr, priceCny, newName, billingPeriod == null ? null : billingPeriod.name(),
+                code.toUpperCase(Locale.ROOT));
         if (updated == 0) {
             throw new ResourceNotFoundException("BuyerPlan", "code", code);
         }
-        log.info("Buyer plan {} set to INR {} / CNY {}{}", code, priceInr, priceCny,
-                newName == null ? "" : ", name \"" + newName + "\"");
+        log.info("Buyer plan {} set to INR {} / CNY {}{}{}", code, priceInr, priceCny,
+                newName == null ? "" : ", name \"" + newName + "\"",
+                billingPeriod == null ? "" : ", " + billingPeriod);
     }
 
     @Override

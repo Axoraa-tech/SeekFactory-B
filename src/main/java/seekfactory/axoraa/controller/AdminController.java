@@ -186,10 +186,10 @@ public class AdminController {
     }
 
     @PutMapping("/pricing/buyer-plans/{code}")
-    @Operation(summary = "Set the INR and CNY price of a buyer plan, and optionally its name")
+    @Operation(summary = "Set the INR and CNY price of a buyer plan, and optionally its name and billing period")
     public ResponseEntity<ApiResponse<Void>> updateBuyerPlanPrices(
             @PathVariable String code, @Valid @RequestBody BuyerPlanPriceRequest request) {
-        pricingService.updateBuyerPlan(code, request.priceInr(), request.priceCny(), request.name());
+        pricingService.updateBuyerPlan(code, request.priceInr(), request.priceCny(), request.name(), request.billingPeriod());
         return ResponseEntity.ok(ApiResponse.ok("Buyer plan updated successfully"));
     }
 

@@ -130,7 +130,7 @@ public class AdminManagementServiceImpl implements AdminManagementService {
     @Transactional(readOnly = true)
     public Page<ManufacturerRow> listManufacturers(String q, String verified, int page, int size) {
         Where w = new Where();
-        w.search(q, "m.name", "m.country", "m.location", "u.name", "u.email");
+        w.search(q, "m.name", "m.country", "m.location", "u.name", "u.email", "u.phone");
         if ("verified".equalsIgnoreCase(verified)) w.and("m.verification_status = 'APPROVED'");
         if ("unverified".equalsIgnoreCase(verified) || "pending".equalsIgnoreCase(verified))
             w.and("m.verification_status = 'PENDING'");
@@ -146,7 +146,7 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                 SELECT m.id, m.slug, m.name, m.logo_url, m.country, m.location, m.verified, m.premium,
                        m.follower_count, m.created_at, m.verification_status, m.submitted_at,
                        sp.id AS plan_id, sp.name AS plan_name,
-                       u.name AS owner_name, u.email AS owner_email,
+                       u.name AS owner_name, u.email AS owner_email, u.phone AS owner_phone,
                        (SELECT count(*) FROM products p WHERE p.manufacturer_id = m.id)   AS product_count,
                        (SELECT count(*) FROM reels r WHERE r.manufacturer_id = m.id)      AS reel_count,
                        (SELECT count(*) FROM rfq_quotes q WHERE q.manufacturer_id = m.id) AS quote_count
@@ -155,7 +155,8 @@ public class AdminManagementServiceImpl implements AdminManagementService {
                         rs.getString("id"), rs.getString("slug"), rs.getString("name"), rs.getString("logo_url"),
                         rs.getString("country"), rs.getString("location"), rs.getBoolean("verified"),
                         rs.getBoolean("premium"), rs.getString("plan_id"), rs.getString("plan_name"),
-                        rs.getString("owner_name"), rs.getString("owner_email"), rs.getLong("product_count"),
+                        rs.getString("owner_name"), rs.getString("owner_email"), rs.getString("owner_phone"),
+                        rs.getLong("product_count"),
                         rs.getLong("reel_count"), rs.getLong("quote_count"), rs.getInt("follower_count"),
                         toInstant(rs.getTimestamp("created_at")),
                         rs.getString("verification_status"), toInstant(rs.getTimestamp("submitted_at"))),
